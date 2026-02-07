@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>進撃のTomato</title>
+    <style>
+        :root { --primary: #f05e5e; --bg: #fff5f5; --honor: #fff9e6; --dark: #2d3436; --morandi-red: #8e443d; }
+        body { font-family: "Microsoft JhengHei", sans-serif; background: var(--bg); margin: 0; display: flex; flex-direction: column; min-height: 100vh; overflow-y: auto; }
+        
+        #statusBar { background: var(--morandi-red); color: white; padding: 10px; text-align: center; font-weight: bold; font-size: 1.1rem; height: 30px; display: none; position: sticky; top: 0; z-index: 100; box-shadow: 0 2px 5px rgba(0,0,0,0.1); }
+
+        /* 修改：核心排版 - 電腦版 */
+        .top-layout { display: flex; justify-content: space-between; padding: 20px; flex: 1; gap: 20px; align-items: flex-start; }
+        .side-panel { width: 30%; background: white; border-radius: 16px; padding: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); position: relative; min-height: 400px; box-sizing: border-box; }
+        .honor-panel { background: var(--honor); border: 2px dashed #f1c40f; }
+        .main-panel { width: 35%; text-align: center; box-sizing: border-box; }
+
+        /* 新增：手機版響應式修正 (螢幕小於 768px 時觸發) */
+        @media (max-width: 768px) {
+            .top-layout { flex-direction: column; padding: 10px; }
+            .side-panel, .main-panel { width: 100%; min-height: auto; margin-bottom: 15px; }
+            #timeLeft { font-size: 3.5rem; } /* 手機版時間稍微縮小一點避免溢出 */
+            .timer-card { padding: 20px; }
+        }
+
+        .timer-card { background: white; border-radius: 24px; padding: 30px; box-shadow: 0 10px 25px rgba(0,0,0,0.05); margin-bottom: 20px; }
+        #timeLeft { font-size: 4.5rem; font-weight: bold; color: var(--primary); margin: 15px 0; font-family: 'Courier New', monospace; }
+        
+        .notice-box { background: rgba(255, 255, 255, 0.7); border-radius: 16px; padding: 20px; text-align: left; font-size: 0.9rem; line-height: 1.6; color: #555; border: 1px solid #eee; margin-bottom: 40px; }
+        .notice-title { font-weight: bold; color: var(--primary); margin-bottom: 8px; font-size: 1rem; }
+        .notice-subtitle { font-weight: bold; color: #2d3436; margin-top: 10px; display: block; }
+
+        .subtitle { font-size: 0.85rem; color: #888; display: block; margin-bottom: 10px; font-weight: normal; }
+
+        .control-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+        .btn { padding: 10px 15px; border: none; border-radius: 10px; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        .btn-start { background: var(--primary); color: white; }
+        .btn-stop { background: #636e72; color: white; }
+        .btn-clear { background: #ff7675; color: white; font-size: 0.7rem; padding: 5px 10px; float: right; }
+
+        li { background: #fff; border-bottom: 1px solid #f1f1f1; padding: 12px; display: flex; align-items: center; justify-content: space-between; position: relative; gap: 5px; transition: 0.3s; }
+        .executing-task { background-color: #fff2f2; border-left: 5px solid var(--primary); color: var(--primary); font-weight: bold; }
+        
+        .completed-text { text-decoration: line-through; color: #b2bec3; }
+        .stamp { position: absolute; right: 60px; font-size: 32px; opacity: 0; pointer-events: none; z-index: 5; }
+        .stamp-active { animation: stampDown 1.2s forwards; }
+        @keyframes stampDown { 0% { transform: scale(5); opacity: 0; } 20% { transform: scale(1) rotate(-15deg); opacity: 1; } 100% { opacity: 1; } }
+
+        .task-actions { display: flex; gap: 4px; }
+        .action-btn { background: #f1f2f6; border: none; border-radius: 4px; cursor: pointer; padding: 2px 6px; font-size: 10px; }
+        .del-x { color: #ff7675; }
+    </style>
+</head>
+<body>
+
+<div id="statusBar">現在是休息時間</div>
+
+<div class="top-layout">
+    <div class="side-panel honor-panel">
+        <button class="btn btn-clear" onclick="clearAllHonor()">全部清空</button>
+        <h3 style="margin:0">🏆 光榮任務區</h3>
+        <span class="subtitle">記錄你完成的輝煌成就</span>
+        <ul id="honorList"></ul>
+    </div>
+
+    <div class="main-panel">
+        <div class="timer-card">
+            <h1 style="color:var(--primary); margin:0;">🍅 進撃のTomato</h1>
+            <div id="settingsArea" style="margin: 20px 0;">
+                學習: <input type="number" id="workTime" value="30" oninput="syncTimeDisplay()" style="width:40px"> 分 | 
+                休息: <input type="number" id="breakTime" value="10" style="width:40px"> 分 | 
+                組數: <input type="number" id="totalCycles" value="4" style="width:40px"> 組
+            </div>
+            <div id="timeLeft">30:00</div>
+            <div id="cycleCount" style="margin-bottom:15px; color:#636e72;">進度: 0 / 0</div>
+            
+            <div class="control-btns">
+                <button id="mainStartBtn" onclick="handleStart()" class="btn btn-start">開始專注</button>
+                <button id="stopBtn" onclick="handleStop()" class="btn btn-stop" style="display:none;">暫停</button>
+                <button id="resumeBtn" onclick="handleResume()" class="btn btn-start" style="display:none; background:#27ae60;">繼續計時</button>
+                <button id="restartBtn" onclick="handleRestartPhase()" class="btn btn-start" style="display:none; background:#f39c12;">重新計時</button>
+                <button id="resetBtn" onclick="location.reload()" class="btn">重設</button>
+            </div>
+        </div>
+
+        <div class="notice-box">
+            <div class="notice-title">💡 注意事項</div>
+            這是一個還不戳的休閒番茄鐘，可以自定義番茄鐘的時間。<br><br>
+            <strong>操作注意事項：</strong><br>
+            按下暫停時會出現三個選項：<br>
+            1) <strong>繼續計時</strong>：會繼續計時剩下的時間。<br>
+            2) <strong>重新計時</strong>：重開始那個循環的時間。<br>
+            3) <strong>重設</strong>：砍掉重練，回到最初設定。<br><br>
+
+            <span class="notice-subtitle">按鈕介紹:</span>
+            <strong>任務清單區:</strong> 可以輸入自己的任務，按下 enter / 新增都可以增加任務。任務旁邊的箭頭可以調整順序，"x" 可以在開始專注時刪除任務。<br>
+            <strong>開始專注</strong> = 開始學習<br>
+            <strong>光榮任務區:</strong> 全部任務完成想要保留自己的成就可按匯入光榮任務區，會觸發小驚喜喔!
+        </div>
+    </div>
+
+    <div class="side-panel">
+        <h3 style="margin:0">📝 任務清單</h3>
+        <span class="subtitle">今日事今日畢!</span>
+        <div style="display:flex; gap:5px; margin:15px 0;">
+            <input type="text" id="taskInput" onkeydown="if(event.key==='Enter') addTask()" placeholder="新增任務..." style="flex:1; border-radius:8px; border:1px solid #ddd; padding:5px;">
+            <button onclick="addTask()" class="btn btn-start" style="background:var(--dark)">新增</button>
+        </div>
+        <ul id="taskList"></ul>
+        <button id="importBtn" onclick="importToHonor()" class="btn btn-start" style="width:100%; display:none; margin-top:10px;">匯入光榮任務區</button>
+    </div>
+</div>
+
+<audio id="stampSound" src="https://www.soundjay.com/mechanical/stapler-1.mp3"></audio>
+
+<script>
+    // --- JavaScript 邏輯完全沒動 ---
+    let timer = null;
+    let secondsLeft = 0;
+    let isWorkPhase = true;
+    let currentCycle = 1;
+    let totalCyclesSet = 0;
+    let isFinishedAll = false;
+    let isTimerRunning = false;
+    let isPausedStatus = false;
+
+    let activeTasks = JSON.parse(localStorage.getItem('activeTasks')) || [];
+    let honorTasks = JSON.parse(localStorage.getItem('honorTasks')) || [];
+
+    window.onload = renderTasks;
+
+    function syncTimeDisplay() {
+        if (!isTimerRunning && !isPausedStatus) {
+            const val = document.getElementById('workTime').value || 0;
+            updateTimerDisplay(val * 60);
+        }
+    }
+
+    function addTask() {
+        const val = document.getElementById('taskInput').value;
+        if (!val) return;
+        activeTasks.push({ text: val, done: false });
+        document.getElementById('taskInput').value = '';
+        saveAndRender();
+    }
+
+    function moveTask(index, direction) {
+        if (direction === 'up' && index > 0) {
+            [activeTasks[index], activeTasks[index - 1]] = [activeTasks[index - 1], activeTasks[index]];
+        } else if (direction === 'down' && index < activeTasks.length - 1) {
+            [activeTasks[index], activeTasks[index + 1]] = [activeTasks[index + 1], activeTasks[index]];
+        }
+        saveAndRender();
+    }
+
+    function deleteTask(index) {
+        activeTasks.splice(index, 1);
+        saveAndRender();
+    }
+
+    function renderTasks() {
+        const tList = document.getElementById('taskList');
+        const hList = document.getElementById('honorList');
+        tList.innerHTML = ''; hList.innerHTML = '';
+        let foundExecuting = false;
+        activeTasks.forEach((t, i) => {
+            const li = document.createElement('li');
+            if ((isTimerRunning || isPausedStatus) && !t.done && !foundExecuting) {
+                foundExecuting = true;
+                li.classList.add('executing-task');
+            }
+            li.innerHTML = `
+                <div style="display:flex; align-items:center; gap:8px;">
+                    <span style="font-size: 0.8rem; color: #bbb; width: 15px;">${i+1}.</span>
+                    <input type="checkbox" ${t.done?'checked':''} onchange="toggleCheck(${i})">
+                    <span class="${t.done?'completed-text':''}">${t.text}</span>
+                </div>
+                <div class="task-actions">
+                    <button class="action-btn" onclick="moveTask(${i}, 'up')">▲</button>
+                    <button class="action-btn" onclick="moveTask(${i}, 'down')">▼</button>
+                    <button class="action-btn del-x" onclick="deleteTask(${i})">✕</button>
+                </div>
+                <span class="stamp" id="stamp-${i}">🍅</span>
+            `;
+            tList.appendChild(li);
+        });
+        honorTasks.forEach((t, i) => {
+            const li = document.createElement('li');
+            li.innerHTML = `<span>🍅 ${t.text}</span> <button class="action-btn del-x" onclick="deleteHonor(${i})">✕</button>`;
+            hList.appendChild(li);
+        });
+        document.getElementById('importBtn').style.display = activeTasks.some(t => t.done) ? 'block' : 'none';
+    }
+
+    function toggleCheck(i) { activeTasks[i].done = !activeTasks[i].done; saveAndRender(); }
+    function deleteHonor(i) { honorTasks.splice(i, 1); saveAndRender(); }
+    function clearAllHonor() { if(confirm("確定要清空所有成就嗎？")) { honorTasks = []; saveAndRender(); } }
+    function saveAndRender() {
+        localStorage.setItem('activeTasks', JSON.stringify(activeTasks));
+        localStorage.setItem('honorTasks', JSON.stringify(honorTasks));
+        renderTasks();
+    }
+
+    function handleStart() {
+        if (activeTasks.length === 0) return alert("請設定今日的任務呦~");
+        totalCyclesSet = parseInt(document.getElementById('totalCycles').value);
+        secondsLeft = parseInt(document.getElementById('workTime').value) * 60;
+        currentCycle = 1; isWorkPhase = true; isFinishedAll = false;
+        isTimerRunning = true; isPausedStatus = false;
+        document.getElementById('mainStartBtn').style.display = 'none';
+        document.getElementById('stopBtn').style.display = 'inline-block';
+        document.getElementById('resetBtn').disabled = true;
+        renderTasks();
+        runTimer();
+    }
+
+    function runTimer() {
+        if(timer) clearInterval(timer);
+        updateStatusDisplay();
+        timer = setInterval(() => {
+            secondsLeft--;
+            updateTimerDisplay(secondsLeft);
+            if (secondsLeft <= 0) {
+                if (isWorkPhase) {
+                    isWorkPhase = false;
+                    secondsLeft = parseInt(document.getElementById('breakTime').value) * 60;
+                } else {
+                    currentCycle++;
+                    if (currentCycle > totalCyclesSet) {
+                        clearInterval(timer);
+                        isFinishedAll = true;
+                        isTimerRunning = false;
+                        alert("🎉 恭喜過關，你超棒!");
+                        document.getElementById('stopBtn').style.display = 'none';
+                        document.getElementById('resetBtn').disabled = false;
+                        renderTasks();
+                        return;
+                    }
+                    isWorkPhase = true;
+                    secondsLeft = parseInt(document.getElementById('workTime').value) * 60;
+                }
+                updateStatusDisplay();
+            }
+        }, 1000);
+    }
+
+    function handleStop() {
+        clearInterval(timer);
+        isTimerRunning = false;
+        isPausedStatus = true;
+        document.getElementById('stopBtn').style.display = 'none';
+        document.getElementById('resumeBtn').style.display = 'inline-block';
+        document.getElementById('restartBtn').style.display = 'inline-block';
+        document.getElementById('resetBtn').disabled = false;
+        renderTasks();
+    }
+
+    function handleResume() {
+        isTimerRunning = true;
+        isPausedStatus = false;
+        document.getElementById('stopBtn').style.display = 'inline-block';
+        document.getElementById('resumeBtn').style.display = 'none';
+        document.getElementById('restartBtn').style.display = 'none';
+        document.getElementById('resetBtn').disabled = true;
+        renderTasks();
+        runTimer();
+    }
+
+    function handleRestartPhase() {
+        const workVal = parseInt(document.getElementById('workTime').value);
+        const breakVal = parseInt(document.getElementById('breakTime').value);
+        secondsLeft = isWorkPhase ? workVal * 60 : breakVal * 60;
+        handleResume();
+    }
+
+    async function importToHonor() {
+        if(!confirm("是否確定匯入勾選項目？")) return;
+        const sound = document.getElementById('stampSound');
+        for (let i = activeTasks.length - 1; i >= 0; i--) {
+            if (activeTasks[i].done) {
+                const s = document.getElementById(`stamp-${i}`);
+                if(s) s.classList.add('stamp-active');
+                sound.cloneNode(true).play();
+                await new Promise(r => setTimeout(r, 1200));
+                honorTasks.unshift({ text: activeTasks[i].text });
+                activeTasks.splice(i, 1);
+            }
+        }
+        saveAndRender();
+    }
+
+    function updateTimerDisplay(s) {
+        let m = Math.floor(s / 60); let sec = s % 60;
+        document.getElementById('timeLeft').innerText = `${m.toString().padStart(2,'0')}:${sec.toString().padStart(2,'0')}`;
+        document.getElementById('cycleCount').innerText = `進度: ${currentCycle} / ${totalCyclesSet}`;
+    }
+
+    function updateStatusDisplay() {
+        const bar = document.getElementById('statusBar');
+        bar.style.display = 'block';
+        bar.innerText = isWorkPhase ? `🔥 現正學習中 | 剩餘 ${totalCyclesSet - currentCycle + 1} 個循環` : `☕ 現在是休息時間`;
+    }
+</script>
+</body>
+</html>
